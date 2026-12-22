@@ -46,7 +46,7 @@ shield.add(disc,boss);scene.add(shield);
 const dummy=new T.Mesh(new T.CylinderGeometry(.14,.2,1.5,16),mat(0xfff4d6));dummy.position.y=.75;scene.add(dummy);
 
 const cv=document.createElement('canvas');cv.width=512;cv.height=160;const cx=cv.getContext('2d'),tex=new T.CanvasTexture(cv);
-const hud=new T.Sprite(new T.SpriteMaterial({map:tex}));hud.scale.set(2,.625,1);hud.position.set(0,2.7,-3);scene.add(hud);
+const hud=new T.Sprite(new T.SpriteMaterial({map:tex}));hud.scale.set(2,.625,1);scene.add(hud);
 
 let balls=[],playing=false,all=false,score=0,combo=0,best=0,lives=1,time=0,next=0,aimX=.5,aimY=0;
 function draw(){
@@ -55,9 +55,18 @@ function draw(){
  cx.font='30px system-ui';cx.fillText(playing?'One life':`Trigger: start. Grip: ${all?'all around':'two sides'}. Best ${best}`,256,125,500);
  tex.needsUpdate=true}
 let ac;
-function beep(f,pan=0,d=.1,slide=1){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),p=ac.createStereoPanner();
- o.type='square';o.frequency.setValueAtTime(f,ac.currentTime);o.frequency.exponentialRampToValueAtTime(f*slide,ac.currentTime+d);p.pan.value=pan;g.gain.setValueAtTime(.15,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);
- o.connect(g).connect(p).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}
+let nz;
+function env(src,v,d,pan,filter){const t=ac.currentTime,g=ac.createGain(),p=ac.createStereoPanner();p.pan.value=pan;
+ g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(v,t+.005);g.gain.exponentialRampToValueAtTime(.001,t+d);
+ (filter?src.connect(filter):src).connect(g).connect(p).connect(ac.destination);src.start();src.stop(t+d)}
+function tone(f,v,d,pan=0){const o=ac.createOscillator();o.frequency.setValueAtTime(f,ac.currentTime);o.frequency.exponentialRampToValueAtTime(f*.85,ac.currentTime+d);env(o,v,d,pan)}
+function noise(f,v,d,pan=0,type='lowpass',to=f){if(!nz){nz=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const a=nz.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1}
+ const n=ac.createBufferSource(),b=ac.createBiquadFilter();n.buffer=nz;b.type=type;b.frequency.setValueAtTime(f,ac.currentTime);b.frequency.exponentialRampToValueAtTime(to,ac.currentTime+d);env(n,v,d,pan,b)}
+function sound(k,pan=0,v=1){if(!ac)return;
+ if(k=='block'){noise(2500,.5,.07,pan);for(const[f,a,d]of[[180,.5,.15],[523,.2,.35],[1307,.1,.25],[2210,.06,.18]])tone(f,a,d,pan)}
+ if(k=='launch')noise(300,.25,.35,pan,'bandpass',1400);
+ if(k=='bounce'){noise(500,.35*v,.09,pan);tone(110,.35*v,.12,pan)}
+ if(k=='dead'){noise(900,.8,.3);tone(70,.8,.6);for(const f of[98,147,233,311])tone(f,.15,2)}}
 function clear(){balls.forEach(b=>scene.remove(b.m));balls=[]}
 function start(){ac=ac||new AudioContext();ac.resume();clear();playing=true;score=combo=0;lives=1;hurt=0;time=0;next=1;draw()}
 function toggle(){all=!all;clear();$('mode').textContent='Balls: '+(all?'all around':'two sides');draw()}
@@ -69,28 +78,36 @@ function spawn(){
  const h=head.y-.2-Math.random()*.6,H=h+.15+Math.random()*1.2,v=Math.min(2.6+time*.03,6),R=6;
  const m=new T.Mesh(new T.SphereGeometry(.11,16,12),mat([0xff5d73,0x7be0ad,0xc9a0ff][Math.random()*3|0]));scene.add(m);
  for(const d of dirs){const s=put(spikeGeo,0xdfe6ee,d.x*.14,d.y*.14,d.z*.14,m);s.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d)}
- balls.push({m,dir,head,h,H,v,d:R,t:0,T:R/v,vel:null});
+ balls.push({m,dir,head,h,H,v,d:R,t:0,T:R/v,vel:null,w:new T.Vector3()});
  const r=new T.Vector3(1,0,0).applyQuaternion(cam.getWorldQuaternion(new T.Quaternion()));
- beep(330,T.MathUtils.clamp(r.dot(dir),-1,1),.15,.5)}
+ sound('launch',T.MathUtils.clamp(r.dot(dir),-1,1))}
 function height(b){const s0=Math.sqrt(2*(b.H-b.h)/G),half=Math.sqrt(2*b.H/G),P=2*half;
  let s=((b.t-b.T+s0+half)%P+P)%P-half;return b.H-G/2*s*s}
 
-const q=new T.Vector3(),prev=new T.Vector3();
+const q=new T.Vector3(),prev=new T.Vector3(),last=new T.Vector3(),swing=new T.Vector3(),up=new T.Vector3(0,1,0),axis=new T.Vector3(),BR=.16;
+const rolling=(w,v)=>w.crossVectors(up,v).divideScalar(BR);
 function step(dt){
  time+=dt;next-=dt;
  if(next<=0){spawn();next=Math.max(2-time*.018,.7)}
- shield.getWorldPosition(q);
+ shield.getWorldPosition(q);swing.subVectors(q,last).divideScalar(dt).clampLength(0,5);last.copy(q);
  for(const b of[...balls]){
   const p=b.m.position;prev.copy(p);b.t+=dt;let gone=false;
-  if(b.vel){b.vel.y-=G*dt;p.addScaledVector(b.vel,dt);if(p.y<.11){p.y=.11;b.vel.y=Math.abs(b.vel.y)*.8}gone=b.t>b.end}
-  else{b.d-=b.v*dt;p.copy(b.head).addScaledVector(b.dir,b.d);p.y=Math.max(height(b),.11);
+  if(b.vel){b.vel.y-=G*dt;p.addScaledVector(b.vel,dt);
+   if(p.y<=BR){p.y=BR;if(b.vel.y<-.8){sound('bounce',0,Math.min(-b.vel.y/5,1));b.vel.y*=-.6;b.vel.x*=.85;b.vel.z*=.85}else b.vel.y=0;rolling(b.w,b.vel)}
+   if(p.y==BR){b.vel.x*=Math.exp(-.6*dt);b.vel.z*=Math.exp(-.6*dt);rolling(b.w,b.vel)}
+   const rad=Math.hypot(p.x,p.z);if(rad>7.7){axis.set(p.x/rad,0,p.z/rad);const out=b.vel.dot(axis);if(out>0){b.vel.addScaledVector(axis,-1.6*out);sound('bounce',0,.5)}}
+   gone=b.t>b.end}
+  else{b.d-=b.v*dt;p.copy(b.head).addScaledVector(b.dir,b.d);const vy=b.vy||0;p.y=Math.max(height(b),BR);b.vy=(p.y-prev.y)/dt;if(vy<-.5&&b.vy>0&&b.t>.1)sound('bounce',0,.6);
+   rolling(b.w,axis.copy(b.dir).multiplyScalar(-b.v));
    if(b.t<dt*1.5)prev.copy(p);
    const hit=new T.Line3(prev,p).closestPointToPoint(q,true,new T.Vector3()).distanceTo(q)<.36;
-   if(hit){combo++;score++;b.vel=b.dir.clone().multiplyScalar(4).setY(2.5);b.end=b.t+1.2;beep(350,0,.11,4);draw()}
-   else if(Math.abs(b.d)<.2&&p.y>.3&&p.y<b.head.y+.2){lives--;combo=0;gone=true;beep(600,0,.7,.1);beep(150,0,.9,.3);hurt=.8;
+   if(hit){combo++;score++;b.vel=b.dir.clone().multiplyScalar(2.5).addScaledVector(swing,.7);b.vel.y+=1.5;b.end=b.t+6;
+    b.w.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(30);sound('block');draw()}
+   else if(Math.abs(b.d)<.2&&p.y>.3&&p.y<b.head.y+.2){lives--;combo=0;gone=true;sound('dead');hurt=.8;
     for(const s of ren.xr.getSession()?.inputSources||[])s.gamepad?.hapticActuators?.[0]?.pulse(1,300);
     if(!lives){playing=false;best=Math.max(best,score);clear();draw();return}draw()}
    else gone=b.d<-2}
+  const spin=b.w.length();if(spin>.01)b.m.rotateOnWorldAxis(axis.copy(b.w).divideScalar(spin),spin*dt);
   if(gone){scene.remove(b.m);balls.splice(balls.indexOf(b),1)}}}
 
 function desk(){
@@ -99,7 +116,7 @@ function desk(){
  shield.position.x=Math.sin(a)*.5;shield.position.z=-Math.cos(a)*.5;shield.rotation.set(0,-a,0);
  const far=Math.max(1,1.3/cam.aspect);
  if(all)cam.position.set(0,5*far,3.5*far);else cam.position.set(0,2,4.2*far);
- cam.lookAt(0,1.1,0);hud.position.set(0,2.7,all?-3:0)}
+ cam.lookAt(0,1.1,0)}
 function effects(dt){hurt=Math.max(0,hurt-dt);const vr=ren.xr.isPresenting,k=Math.max(0,hurt-.4)/.4;
  flash.visible=hurt>0;flash.material.opacity=hurt*.8;
  const j=()=>(Math.random()-.5)*k;
@@ -107,7 +124,8 @@ function effects(dt){hurt=Math.max(0,hurt-dt);const vr=ren.xr.isPresenting,k=Mat
  ren.domElement.style.transform=!vr&&k?`translate(${j()*40}px,${j()*40}px)`:'';
  for(const p of pillars)p.visible=vr||p.position.z<3}
 const clock=new T.Clock();
-ren.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.033);if(!ren.xr.isPresenting)desk();scene.updateMatrixWorld();if(playing)step(dt);effects(dt);ren.render(scene,cam)});
+ren.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.033);if(!ren.xr.isPresenting)desk();scene.updateMatrixWorld();if(playing)step(dt);effects(dt);hud.visible=!playing&&hurt<.3;
+ hud.position.set(0,ren.xr.isPresenting?1.7:2.3,ren.xr.isPresenting?-3:-1);ren.render(scene,cam)});
 
 const aim=e=>{aimX=e.clientX/innerWidth*2-1;aimY=1-e.clientY/innerHeight*2};
 ren.domElement.onpointermove=ren.domElement.onpointerdown=aim;
@@ -121,8 +139,7 @@ for(const i of[0,1]){const c=ren.xr.getController(i);scene.add(c);
 navigator.xr?.isSessionSupported('immersive-vr').then(ok=>{$('vr').hidden=!ok}).catch(()=>{});
 $('vr').onclick=async()=>{try{
  const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
- dummy.visible=false;cam.position.set(0,0,0);cam.rotation.set(0,0,0);hud.position.set(0,2.7,-3);
- s.onend=()=>{dummy.visible=true;scene.add(shield)};await ren.xr.setSession(s)}
+ dummy.visible=false;cam.position.set(0,0,0);cam.rotation.set(0,0,0);s.onend=()=>{dummy.visible=true;scene.add(shield)};await ren.xr.setSession(s)}
  catch(e){$('msg').textContent='VR is blocked here. Host this file on an https site and open it in your headset browser.'}};
 draw();
 </script></body></html>
