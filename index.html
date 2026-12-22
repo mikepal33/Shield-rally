@@ -42,7 +42,8 @@ for(let i=0;i<spikeDirs.count;i++){const v=new T.Vector3().fromBufferAttribute(s
 const shield=new T.Group();
 const disc=new T.Mesh(new T.CylinderGeometry(.27,.27,.04,32),mat(0xffb02e));disc.rotation.x=Math.PI/2;
 const boss=new T.Mesh(new T.SphereGeometry(.08,16,8),mat(0xfff4d6));boss.position.z=-.03;
-shield.add(disc,boss);scene.add(shield);
+shield.add(disc,boss);const shield2=shield.clone(),shields=[shield,shield2];scene.add(...shields);
+for(const h of shields){h.userData.last=new T.Vector3();h.userData.swing=new T.Vector3();h.userData.q=new T.Vector3()}
 const dummy=new T.Mesh(new T.CylinderGeometry(.14,.2,1.5,16),mat(0xfff4d6));dummy.position.y=.75;scene.add(dummy);
 
 const cv=document.createElement('canvas');cv.width=512;cv.height=160;const cx=cv.getContext('2d'),tex=new T.CanvasTexture(cv);
@@ -89,7 +90,7 @@ const rolling=(w,v)=>w.crossVectors(up,v).divideScalar(BR);
 function step(dt){
  time+=dt;next-=dt;
  if(next<=0){spawn();next=Math.max(2-time*.018,.7)}
- shield.getWorldPosition(q);swing.subVectors(q,last).divideScalar(dt).clampLength(0,5);last.copy(q);
+ for(const h of shields){const u=h.userData;h.getWorldPosition(u.q);u.swing.subVectors(u.q,u.last).divideScalar(dt).clampLength(0,5);u.last.copy(u.q)}
  for(const b of[...balls]){
   const p=b.m.position;prev.copy(p);b.t+=dt;let gone=false;
   if(b.vel){b.vel.y-=G*dt;p.addScaledVector(b.vel,dt);
@@ -100,8 +101,8 @@ function step(dt){
   else{b.d-=b.v*dt;p.copy(b.head).addScaledVector(b.dir,b.d);const vy=b.vy||0;p.y=Math.max(height(b),BR);b.vy=(p.y-prev.y)/dt;if(vy<-.5&&b.vy>0&&b.t>.1)sound('bounce',0,.6);
    rolling(b.w,axis.copy(b.dir).multiplyScalar(-b.v));
    if(b.t<dt*1.5)prev.copy(p);
-   const hit=new T.Line3(prev,p).closestPointToPoint(q,true,new T.Vector3()).distanceTo(q)<.36;
-   if(hit){combo++;score++;b.vel=b.dir.clone().multiplyScalar(2.5).addScaledVector(swing,.7);b.vel.y+=1.5;b.end=b.t+6;
+   const path=new T.Line3(prev,p),hit=shields.find(h=>h.visible&&path.closestPointToPoint(h.userData.q,true,axis).distanceTo(h.userData.q)<.36);
+   if(hit){combo++;score++;b.vel=b.dir.clone().multiplyScalar(2.5).addScaledVector(hit.userData.swing,.7);b.vel.y+=1.5;b.end=b.t+6;
     b.w.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(30);sound('block');draw()}
    else if(Math.abs(b.d)<.2&&p.y>.3&&p.y<b.head.y+.2){lives--;combo=0;gone=true;sound('dead');hurt=.8;
     for(const s of ren.xr.getSession()?.inputSources||[])s.gamepad?.hapticActuators?.[0]?.pulse(1,300);
@@ -116,7 +117,8 @@ function desk(){
  shield.position.x=Math.sin(a)*.5;shield.position.z=-Math.cos(a)*.5;shield.rotation.set(0,-a,0);
  const far=Math.max(1,1.3/cam.aspect);
  if(all)cam.position.set(0,5*far,3.5*far);else cam.position.set(0,2,4.2*far);
- cam.lookAt(0,1.1,0)}
+ shield2.position.set(-shield.position.x,shield.position.y,-shield.position.z);shield2.rotation.set(0,shield.rotation.y+Math.PI,0);
+ cam.lookAt(0,1.1,0);}
 function effects(dt){hurt=Math.max(0,hurt-dt);const vr=ren.xr.isPresenting,k=Math.max(0,hurt-.4)/.4;
  flash.visible=hurt>0;flash.material.opacity=hurt*.8;
  const j=()=>(Math.random()-.5)*k;
@@ -124,7 +126,7 @@ function effects(dt){hurt=Math.max(0,hurt-dt);const vr=ren.xr.isPresenting,k=Mat
  ren.domElement.style.transform=!vr&&k?`translate(${j()*40}px,${j()*40}px)`:'';
  for(const p of pillars)p.visible=vr||p.position.z<3}
 const clock=new T.Clock();
-ren.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.033);if(!ren.xr.isPresenting)desk();scene.updateMatrixWorld();if(playing)step(dt);effects(dt);hud.visible=!playing&&hurt<.3;
+ren.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.033);if(!ren.xr.isPresenting)desk();scene.updateMatrixWorld();if(playing)step(dt);effects(dt);for(const h of shields)h.visible=!ren.xr.isPresenting||h.parent!==scene;hud.visible=!playing&&hurt<.3;
  hud.position.set(0,ren.xr.isPresenting?1.7:2.3,ren.xr.isPresenting?-3:-1);ren.render(scene,cam)});
 
 const aim=e=>{aimX=e.clientX/innerWidth*2-1;aimY=1-e.clientY/innerHeight*2};
@@ -133,13 +135,13 @@ $('go').onclick=start;$('mode').onclick=toggle;
 addEventListener('resize',()=>{if(ren.xr.isPresenting)return;cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
 
 for(const i of[0,1]){const c=ren.xr.getController(i);scene.add(c);
- c.addEventListener('connected',e=>{if(e.data.handedness!=='left'){c.add(shield);shield.position.set(0,0,-.08);shield.rotation.set(0,0,0)}});
+ c.addEventListener('connected',e=>{const h=e.data.handedness==='left'?shield2:shield;c.add(h);h.position.set(0,0,-.08);h.rotation.set(0,0,0)});
  c.addEventListener('selectstart',()=>{if(!playing&&!hurt)start()});
  c.addEventListener('squeezestart',()=>{if(!playing)toggle()})}
 navigator.xr?.isSessionSupported('immersive-vr').then(ok=>{$('vr').hidden=!ok}).catch(()=>{});
 $('vr').onclick=async()=>{try{
  const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
- dummy.visible=false;cam.position.set(0,0,0);cam.rotation.set(0,0,0);s.onend=()=>{dummy.visible=true;scene.add(shield)};await ren.xr.setSession(s)}
+ dummy.visible=false;cam.position.set(0,0,0);cam.rotation.set(0,0,0);s.onend=()=>{dummy.visible=true;scene.add(...shields)};await ren.xr.setSession(s)}
  catch(e){$('msg').textContent='VR is blocked here. Host this file on an https site and open it in your headset browser.'}};
 draw();
 </script></body></html>
