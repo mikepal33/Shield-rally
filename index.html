@@ -83,13 +83,18 @@ function noise(f,v,d,pan=0){if(!nz){nz=ac.createBuffer(1,ac.sampleRate,ac.sample
  const n=ac.createBufferSource(),b=ac.createBiquadFilter();n.buffer=nz;b.frequency.value=f;env(n,v,d,pan,b)}
 function sound(k,pan=0,v=1){if(!ac)return;
  if(k=='block'){noise(1800,.3,.08,pan);for(const[f,a]of[[98,.35],[147.5,.2],[203,.14],[263,.1],[391,.06]])tone(f,a,1.6,pan,'sine',f*.98)}
- if(k=='launch')tone(160,.1,.22,pan,'square',640);
- if(k=='bounce')tone(220,.1*v,.08,pan,'square',90);
+ if(k=='launch')for(let j=0;j<3;j++)tone(196*(j+1),.05,.07+j*.07,pan,'square',392*(j+1));
+ if(k=='bounce'){tone(330,.1*v,.07,pan,'square',80);noise(1200,.08*v,.04,pan)}
  if(k=='dead'){noise(700,.6,.4);tone(520,.2,.9,0,'square',50)}}
 const tune=[69,0,74,76,77,0,76,74,70,0,69,0,64,65,69,0,69,74,76,0,81,0,77,76,74,0,70,74,69,0,0,0];let beat=0,wait=0;
 const hz=n=>440*2**((n-69)/12);
-function music(dt){wait-=dt;if(wait>0||!ac)return;wait+=.16;const i=beat++%tune.length;
- if(tune[i])tone(hz(tune[i]),.05,.15);if(i%2==0)tone(hz([45,45,46,45][i>>3]+(i%4?12:0)),.12,.2,0,'triangle')}
+function arp(notes,v,d){const o=ac.createOscillator();o.type='square';for(let i=0;i*.022<d;i++)o.frequency.setValueAtTime(hz(notes[i%notes.length]),ac.currentTime+i*.022);env(o,v,d,0)}
+function music(dt){wait-=dt;if(wait>0||!ac)return;wait+=.125;const i=beat++%tune.length,bar=i>>3,root=[45,45,46,45][bar];
+ if(tune[i]){tone(hz(tune[i]),.045,.2,0,'sawtooth');tone(hz(tune[i])*1.006,.025,.2)}
+ tone(hz(root+(i%2?12:0)),.09,.11,0,'sawtooth');
+ if(i%4==2)arp([[57,64,69],[57,64,69],[58,62,65],[57,64,69]][bar],.03,.22);
+ if(i%8==0||i%8==5)tone(150,.2,.1,0,'triangle',40);
+ if(i%8==4)noise(3500,.14,.1);else if(i%2)noise(9000,.04,.03)}
 function clear(){balls.forEach(b=>scene.remove(b.m));balls=[]}
 function start(){ac=ac||new AudioContext();ac.resume();clear();playing=true;score=combo=0;lives=1;hurt=0;time=0;next=1;draw()}
 function toggle(){all=!all;clear();$('mode').textContent='Balls: '+(all?'360':'two sides');draw()}
