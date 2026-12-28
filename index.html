@@ -113,6 +113,15 @@ function clear(){balls.forEach(b=>scene.remove(b.m));balls=[]}
 function start(){ac=ac||new AudioContext();ac.resume();decode();theme?.pause();song=null;clear();playing=true;score=combo=0;lives=1;hurt=0;time=0;next=1;draw()}
 function toggle(){all=!all;clear();$('mode').textContent='Balls: '+(all?'360':'two sides');draw()}
 function count(){if(playing)return;two=!two;$('count').textContent='Shields: '+(two?2:1);draw()}
+function master(belt,side){const g=new T.Group(),gi=0xf4efe0,skin=0xd99a6c,box=(w,h,d,c,x,y,z,p=g)=>put(new T.BoxGeometry(w,h,d),c,x,y,z,p);
+ for(const x of[-.14,.14]){box(.17,.5,.19,gi,x,.3,0);box(.16,.07,.25,skin,x,.035,.04)}
+ box(.48,.45,.27,gi,0,.76,0);box(.5,.09,.29,belt,0,.6,0);
+ put(new T.SphereGeometry(.17,16,12),skin,0,1.17,0,g);box(.35,.07,.35,belt,0,1.24,0);
+ for(const x of[-.06,.06])box(.04,.025,.02,0x1a1a1a,x,1.18,.17);box(.1,.14,.04,0xdddddd,0,1.04,.15);
+ box(.13,.4,.14,gi,-.32,.77,0);
+ const arm=new T.Group();arm.position.set(.32,.95,0);g.add(arm);box(.13,.4,.14,gi,0,-.18,0,arm);box(.1,.1,.1,skin,0,-.43,0,arm);
+ g.position.set(side*6.2,0,0);g.rotation.y=-side*Math.PI/2;g.userData={arm,t:0};dojo.add(g);return g}
+const masters=[master(0x1a1a1a,1),master(0xb3231a,-1)];
 function spawn(){
  const head=new T.Vector3();cam.getWorldPosition(head);
  if(!ren.xr.isPresenting)head.set(0,1.6,0);
@@ -123,7 +132,8 @@ function spawn(){
  for(const d of dirs){const s=put(spikeGeo,0xdfe6ee,d.x*.14,d.y*.14,d.z*.14,m);s.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d)}
  balls.push({m,dir,head,h,H,v,d:R,t:0,T:R/v,vel:null,w:new T.Vector3()});
  const r=new T.Vector3(1,0,0).applyQuaternion(cam.getWorldQuaternion(new T.Quaternion()));
- sound('launch',T.MathUtils.clamp(r.dot(dir),-1,1))}
+ sound('launch',T.MathUtils.clamp(r.dot(dir),-1,1));
+ const who=masters[dir.x>=0?0:1];who.position.set(head.x+dir.x*6.2,0,head.z+dir.z*6.2);who.lookAt(head.x,0,head.z);who.userData.t=.5}
 function height(b){const s0=Math.sqrt(2*(b.H-b.h)/G),half=Math.sqrt(2*b.H/G),P=2*half;
  let s=((b.t-b.T+s0+half)%P+P)%P-half;return b.H-G/2*s*s}
 
@@ -143,7 +153,7 @@ function step(dt){
    rolling(b.w,axis.copy(b.dir).multiplyScalar(-b.v));
    if(b.t<dt*1.5)prev.copy(p);
    const path=new T.Line3(prev,p),hit=shields.find(h=>h.visible&&path.closestPointToPoint(h.userData.q,true,axis).distanceTo(h.userData.q)<.36);
-   if(hit){combo++;score++;b.vel=b.dir.clone().multiplyScalar(2.5).addScaledVector(hit.userData.swing,.7);b.vel.y+=1.5;b.end=b.t+6;
+   if(hit){combo++;hit.userData.pad?.hapticActuators?.[0]?.pulse(.8,90);score++;b.vel=b.dir.clone().multiplyScalar(2.5).addScaledVector(hit.userData.swing,.7);b.vel.y+=1.5;b.end=b.t+6;
     b.w.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(30);sound('block');draw()}
    else if(Math.abs(b.d)<.2&&p.y>.3&&p.y<b.head.y+.2){lives--;combo=0;gone=true;sound('dead');hurt=.8;
     for(const s of ren.xr.getSession()?.inputSources||[])s.gamepad?.hapticActuators?.[0]?.pulse(1,300);
@@ -160,7 +170,7 @@ function desk(){
  if(all)cam.position.set(0,5*far,3.5*far);else cam.position.set(0,2,4.2*far);
  shield2.position.set(-shield.position.x,shield.position.y,-shield.position.z);shield2.rotation.set(0,shield.rotation.y+Math.PI,0);
  cam.lookAt(0,1.1,0);}
-function effects(dt){seaMat.map.offset.x+=dt*.012;seaMat.map.offset.y=Math.sin(performance.now()/900)*.02;hurt=Math.max(0,hurt-dt);const vr=ren.xr.isPresenting,k=Math.max(0,hurt-.4)/.4;
+function effects(dt){for(const m of masters){const u=m.userData;u.t=Math.max(0,u.t-dt);u.arm.rotation.x=-u.t*5}seaMat.map.offset.x+=dt*.012;seaMat.map.offset.y=Math.sin(performance.now()/900)*.02;hurt=Math.max(0,hurt-dt);const vr=ren.xr.isPresenting,k=Math.max(0,hurt-.4)/.4;
  flash.visible=hurt>0;flash.material.opacity=hurt*.8;
  const j=()=>(Math.random()-.5)*k;
  dojo.position.set(vr?j()*.08:0,0,vr?j()*.08:0);
@@ -176,7 +186,7 @@ $('go').onclick=start;$('mode').onclick=toggle;$('count').onclick=count;
 addEventListener('resize',()=>{if(ren.xr.isPresenting)return;cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
 
 for(const i of[0,1]){const c=ren.xr.getController(i);scene.add(c);
- c.addEventListener('connected',e=>{c.userData.hand=e.data.handedness;const h=e.data.handedness==='left'?shield2:shield;c.add(h);h.position.set(0,0,-.08);h.rotation.set(0,0,0)});
+ c.addEventListener('connected',e=>{c.userData.hand=e.data.handedness;const h=e.data.handedness==='left'?shield2:shield;c.add(h);h.userData.pad=e.data.gamepad;h.position.set(0,0,-.08);h.rotation.set(0,0,0)});
  c.addEventListener('selectstart',()=>{if(!playing&&!hurt)start()});
  c.addEventListener('squeezestart',()=>{if(playing)return;c.userData.hand==='left'?count():toggle()})}
 navigator.xr?.isSessionSupported('immersive-vr').then(ok=>{$('vr').hidden=!ok}).catch(()=>{});
