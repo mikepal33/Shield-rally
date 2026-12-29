@@ -76,12 +76,13 @@ for(const h of shields){h.userData.last=new T.Vector3();h.userData.swing=new T.V
 const dummy=new T.Mesh(new T.CylinderGeometry(.14,.2,1.5,16),mat(0xfff4d6));dummy.position.y=.75;scene.add(dummy);
 
 const cv=document.createElement('canvas');cv.width=256;cv.height=80;const cx=cv.getContext('2d'),tex=new T.CanvasTexture(cv);
-const hud=new T.Sprite(new T.SpriteMaterial({map:tex}));hud.scale.set(2,.625,1);scene.add(hud);
+function board(map,w,h,feet){const g=new T.PlaneGeometry(1,1);if(feet)g.translate(0,.5,0);const m=new T.Mesh(g,new T.MeshBasicMaterial({map,alphaTest:.5,side:T.DoubleSide}));m.scale.set(w,h,1);return m}
+const hud=board(tex,2,.625);scene.add(hud);
 
 let balls=[],playing=false,all=false,score=0,combo=0,best=0,lives=1,time=0,next=0,aimX=.5,aimY=0;
 tex.magFilter=T.NearestFilter;
 const hc=document.createElement('canvas');hc.width=128;hc.height=16;const hx=hc.getContext('2d'),ht=new T.CanvasTexture(hc);ht.magFilter=T.NearestFilter;
-const hi=new T.Sprite(new T.SpriteMaterial({map:ht}));hi.scale.set(3.2,.4,1);hi.position.set(0,4.3,-9);scene.add(hi);
+const hi=board(ht,3.2,.4);hi.position.set(0,4.3,-9);scene.add(hi);
 try{best=+localStorage.getItem('rallyBest')||0}catch(e){}
 function draw(){best=Math.max(best,score);try{localStorage.setItem('rallyBest',best)}catch(e){}
  cx.fillStyle='#101018';cx.fillRect(0,0,256,80);cx.textAlign='center';cx.font='bold 22px monospace';cx.fillStyle='#f2d65c';
@@ -129,8 +130,8 @@ function frame(belt,pose){return pix(32,40,R=>{const b=(c,x,y,w,h)=>{R('#101018'
  if(pose==1){b(W,5,17,4,9);b(K,5,26,4,3);b(W,23,8,4,10);b(K,23,3,5,5)}
  if(pose==2){b(W,3,17,6,4);b(K,1,17,3,4);b(W,21,19,6,6);b(K,19,21,6,6)}
  b(belt,9,25,14,2);R(belt,18,27,2,5);b(K,11,5,10,9);R('#101018',11,4,10,3);R(belt,11,7,10,2);R('#101018',13,10,2,1);R('#101018',18,10,2,1);R('#a8382f',14,12,4,1)}).map}
-function master(belt,side){const tex=[0,1,2].map(p=>frame(belt,p)),m=new T.Sprite(new T.SpriteMaterial({map:tex[0],alphaTest:.5}));
- m.center.set(.5,0);m.scale.set(1.5,1.9,1);m.position.set(side*6.2,0,0);m.userData={tex,t:0};dojo.add(m);return m}
+function master(belt,side){const tex=[0,1,2].map(p=>frame(belt,p)),m=board(tex[0],1.5,1.9,true);
+ m.position.set(side*6.2,0,0);m.lookAt(0,0,0);m.userData={tex,t:0};dojo.add(m);return m}
 const masters=[master('#101018',1),master('#a8382f',-1)];
 function spawn(){
  const head=new T.Vector3();cam.getWorldPosition(head);
@@ -144,7 +145,7 @@ function spawn(){
  balls.push({m,dir,head,h,H,v,d:R,t:0,T:R/v,vel:null,w:new T.Vector3()});
  const r=new T.Vector3(1,0,0).applyQuaternion(cam.getWorldQuaternion(new T.Quaternion()));
  sound('launch',T.MathUtils.clamp(r.dot(dir),-1,1));
- const who=masters[dir.x>=0?0:1];who.position.set(head.x+dir.x*6.2,0,head.z+dir.z*6.2);who.userData.t=.5}
+ const who=masters[dir.x>=0?0:1];who.position.set(head.x+dir.x*6.2,0,head.z+dir.z*6.2);who.lookAt(head.x,0,head.z);who.userData.t=.5}
 function height(b){const s0=Math.sqrt(2*(b.H-b.h)/G),half=Math.sqrt(2*b.H/G),P=2*half;
  let s=((b.t-b.T+s0+half)%P+P)%P-half;return b.H-G/2*s*s}
 
@@ -181,12 +182,12 @@ function desk(){
  if(all)cam.position.set(0,5*far,3.5*far);else cam.position.set(0,2,4.2*far);
  shield2.position.set(-shield.position.x,shield.position.y,-shield.position.z);shield2.rotation.set(0,shield.rotation.y+Math.PI,0);
  cam.lookAt(0,1.1,0);}
-function decor(w,h,sw,sh,paint){const t=pix(w,h,paint).map,m=new T.Sprite(new T.SpriteMaterial({map:t,alphaTest:.5}));m.scale.set(sw,sh,1);scene.add(m);return m}
+function decor(w,h,sw,sh,paint){const m=board(pix(w,h,paint).map,sw,sh);scene.add(m);return m}
 const clouds=[...Array(6)].map((_,i)=>{const c=decor(32,12,7+i%3*2,2.4,R=>{R('#e8756a',6,1,14,4);R('#e8756a',2,4,26,4);R('#ffffff',8,2,9,2);R('#8b4a9c',4,8,22,2)});c.userData={a:i*1.05,y:8+i%3*2.5};return c});
 const birds=[0,1].map(()=>[0,4].map(y=>decor(9,5,.8,.45,R=>{for(let i=0;i<4;i++){R('#101018',i,y?3-i:i);R('#101018',8-i,y?3-i:i)}R('#101018',4,y?0:3)})));
 const fish=decor(12,8,.9,.6,R=>{R('#6fd8d0',2,2,7,4);R('#6fd8d0',9,1,2,6);R('#101018',3,3)});
 let clk=0;
-function tick(dt){clk+=dt;for(const c of clouds){const u=c.userData;u.a+=dt*.008;c.position.set(Math.sin(u.a)*34,u.y,-Math.cos(u.a)*34)}
+function tick(dt){clk+=dt;for(const c of clouds){const u=c.userData;u.a+=dt*.008;c.position.set(Math.sin(u.a)*34,u.y,-Math.cos(u.a)*34);c.lookAt(0,u.y,0)}
  birds.forEach((b,i)=>{const x=((clk*1.2+i*9)%30)-15,f=Math.floor(clk*4)%2;b.forEach((v,j)=>{v.visible=j==f;v.position.set(x,6+i,-16-i*3)})});
  const j=clk%7;fish.visible=j<1.2;fish.position.set(-4+j*1.5,Math.sin(j/1.2*Math.PI)*1.4,-14);
  const o=seaMat.map.offset;o.x=Math.floor(clk*3)/128;o.y=Math.floor(clk*2)%2/64}
